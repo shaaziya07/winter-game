@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Winter Wonderland: Build-a-Snowman!</title>
+    <!-- Load Tailwind CSS for layout and responsive controls -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Tone.js for cheerful, kid-friendly sound effects without external files -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Load Fredoka font for rounded, playful nursery-friendly typography -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        body {
+            font-family: 'Fredoka', sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: linear-gradient(180deg, #0f294a 0%, #1e4d82 40%, #4b8ec7 78%, #a6d5f7 100%);
+            width: 100vw;
+            height: 100vh;
+        }
+
+        /* Snowfall animation layer */
+        #snow-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        /* Confetti celebration layer */
+        #confetti-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 100;
+        }
+
+        /* Winter ground & pine trees SVG container */
+        .winter-scenery {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 36vh;
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        /* Main interactive game stage */
+        #game-stage {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            z-index: 10;
+        }
+
+        /* Draggable Snowman Pieces */
+        .snowman-piece {
+            position: absolute;
+            cursor: grab;
+            transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), filter 0.15s ease;
+            filter: drop-shadow(0 6px 10px rgba(10, 30, 60, 0.28));
+            transform-origin: center center;
+        }
+
+        .snowman-piece:hover {
+            transform: scale(1.05);
+            filter: drop-shadow(0 10px 16px rgba(10, 30, 60, 0.38));
+        }
+
+        .snowman-piece.dragging {
+            cursor: grabbing;
+            transform: scale(1.1);
+            filter: drop-shadow(0 16px 24px rgba(10, 30, 60, 0.45));
+            transition: none;
+        }
+
+        .snowman-piece.snapped {
+            cursor: default;
+            filter: drop-shadow(0 3px 6px rgba(10, 30, 60, 0.18));
+        }
+
+        .snowman-piece.snapped:hover {
+            transform: scale(1);
+        }
+
+        /* Pop bounce animation when a piece locks into place */
+        @keyframes snapPop {
+            0% { transform: scale(1.15); }
+            50% { transform: scale(0.92); }
+            80% { transform: scale(1.04); }
+            100% { transform: scale(1); }
+        }
+
+        .pop-anim {
+            animation: snapPop 0.38s ease-out forwards;
+        }
+
+        /* Target Outline Zones */
+        .target-zone {
+            position: absolute;
+            border: 3px dashed rgba(255, 255, 255, 0.72);
+            background: rgba(255, 255, 255, 0.14);
+            border-radius: 50%;
+            pointer-events: none;
+            transition: opacity 0.3s ease, background 0.2s ease, border-color 0.2s ease;
+            box-shadow: inset 0 0 12px rgba(255, 255, 255, 0.25);
+        }
+
+        .target-zone.rect-zone {
+            border-radius: 18px;
+        }
+
+        .target-zone.highlight {
+            border-color: #fde047;
+            background: rgba(253, 224, 71, 0.28);
+            transform: scale(1.04);
+        }
+
+        .target-zone.filled {
+            opacity: 0 !important;
+        }
+
+        /* Teacher Control Pill Bar */
+        .control-bar {
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(8px);
+            box-shadow: 0 8px 24px rgba(15, 41, 74, 0.25);
+            border: 2px solid rgba(255, 255, 255, 0.95);
+        }
+
+        .btn-game {
+            transition: all 0.15s ease;
+            box-shadow: 0 4px 0 rgba(0, 0, 0, 0.18);
+        }
+
+        .btn-game:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.18);
+        }
+
+        /* Celebration Banner */
+        @keyframes floatBanner {
+            0%, 100% { transform: translate(-50%, 0px) scale(1); }
+            50% { transform: translate(-50%, -6px) scale(1.03); }
+        }
+
+        .celebration-banner {
+            animation: floatBanner 2s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Gentle Falling Snow Canvas -->
+    <canvas id="snow-canvas"></canvas>
+
+    <!-- Celebration Confetti Canvas -->
+    <canvas id="confetti-canvas"></canvas>
+
+    <!-- Winter Landscape Background (Snow Hills, Pine Trees & Moon/Stars) -->
+    <div class="winter-scenery">
+        <svg viewBox="0 0 1440 400" preserveAspectRatio="none" class="w-full h-full">
+            <!-- Distant snowy mountains -->
+            <path d="M0,260 L180,120 L360,240 L560,100 L780,250 L1020,110 L1260,230 L1440,140 L1440,400 L0,400 Z" fill="#cbe5fa" opacity="0.55"/>
+            <!-- Back rolling snow hill -->
+            <path d="M0,230 Q360,160 740,235 T1440,210 L1440,400 L0,400 Z" fill="#e2f1fc"/>
+            <!-- Pine Trees Left -->
+            <g transform="translate(70, 145)">
+                <polygon points="40,0 10,55 70,55" fill="#1e5641"/>
+                <polygon points="40,30 5,95 75,95" fill="#184735"/>
+                <polygon points="40,65 0,135 80,135" fill="#123829"/>
+                <path d="M40,0 L28,22 Q40,28 52,22 Z" fill="#ffffff"/>
+            </g>
+            <g transform="translate(155, 175) scale(0.75)">
+                <polygon points="40,0 10,55 70,55" fill="#23644c"/>
+                <polygon points="40,30 5,95 75,95" fill="#1b503c"/>
+                <polygon points="40,65 0,135 80,135" fill="#143d2d"/>
+                <path d="M40,0 L28,22 Q40,28 52,22 Z" fill="#ffffff"/>
+            </g>
+            <!-- Pine Trees Right -->
+            <g transform="translate(1240, 150) scale(0.9)">
+                <polygon points="40,0 10,55 70,55" fill="#1e5641"/>
+                <polygon points="40,30 5,95 75,95" fill="#184735"/>
+                <polygon points="40,65 0,135 80,135" fill="#123829"/>
+                <path d="M40,0 L28,22 Q40,28 52,22 Z" fill="#ffffff"/>
+            </g>
+            <g transform="translate(1325, 180) scale(0.7)">
+                <polygon points="40,0 10,55 70,55" fill="#23644c"/>
+                <polygon points="40,30 5,95 75,95" fill="#1b503c"/>
+                <polygon points="40,65 0,135 80,135" fill="#143d2d"/>
+                <path d="M40,0 L28,22 Q40,28 52,22 Z" fill="#ffffff"/>
+            </g>
+            <!-- Front bright snow ground -->
+            <path d="M0,275 Q480,225 960,275 T1440,260 L1440,400 L0,400 Z" fill="#ffffff"/>
+        </svg>
+    </div>
+
+    <!-- Top Header & Teacher Controls -->
+    <header class="fixed top-3 left-0 right-0 z-40 px-4 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <!-- Title Badge -->
+        <div class="control-bar rounded-2xl px-4 py-2 flex items-center gap-2 pointer-events-auto">
+            <span class="text-2xl">⛄</span>
+            <div>
+                <h1 class="text-lg sm:text-xl font-bold text-sky-900 leading-tight">Build-a-Snowman!</h1>
+                <p class="text-xs text-sky-700 font-medium hidden sm:block">Drag each piece to build the snowman</p>
+            </div>
+        </div>
+
+        <!-- Teacher Action Buttons -->
+        <div class="control-bar rounded-2xl px-3 py-2 flex flex-wrap items-center gap-2 pointer-events-auto">
+            <!-- Progress Counter -->
+            <div class="bg-sky-100 text-sky-900 font-bold px-3 py-1.5 rounded-xl text-sm flex items-center gap-1.5">
+                <span>⭐</span>
+                <span id="progress-text">0 / 12</span>
+            </div>
+
+            <!-- Toggle Helper Outlines -->
+            <button id="toggle-guides-btn" class="btn-game bg-sky-500 hover:bg-sky-600 text-white font-semibold px-3 py-1.5 rounded-xl text-sm flex items-center gap-1.5 cursor-pointer" title="Show or hide dotted outlines">
+                <span id="guide-icon">👁️</span>
+                <span class="hidden md:inline">Outlines: ON</span>
+            </button>
+
+            <!-- Sound Toggle -->
+            <button id="toggle-sound-btn" class="btn-game bg-amber-400 hover:bg-amber-500 text-amber-950 font-semibold px-3 py-1.5 rounded-xl text-sm flex items-center gap-1 cursor-pointer" title="Mute or unmute sounds">
+                <span id="sound-icon">🔊</span>
+            </button>
+
+            <!-- Celebrate Button -->
+            <button id="cheer-btn" class="btn-game bg-emerald-500 hover:bg-emerald-600 text-white font-semibold px-3 py-1.5 rounded-xl text-sm flex items-center gap-1 cursor-pointer">
+                <span>🎉</span>
+                <span>Cheer!</span>
+            </button>
+
+            <!-- Reset Game Button for Next Student -->
+            <button id="reset-btn" class="btn-game bg-rose-500 hover:bg-rose-600 text-white font-semibold px-3.5 py-1.5 rounded-xl text-sm flex items-center gap-1.5 cursor-pointer">
+                <span>🔄</span>
+                <span>New Turn</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Reference Picture Card in Top-Right Corner (Matches original worksheet!) -->
+    <div id="reference-card" class="fixed top-20 right-4 z-30 bg-white/95 rounded-2xl p-2 shadow-xl border-2 border-sky-200 w-24 sm:w-32 pointer-events-none">
+        <div class="text-[10px] sm:text-xs font-bold text-center text-sky-800 mb-1 uppercase tracking-wide">Look Here!</div>
+        <!-- Mini Complete Snowman SVG Reference -->
+        <svg viewBox="0 0 160 210" class="w-full h-auto rounded-xl bg-gradient-to-b from-sky-100 to-white border border-sky-100">
+            <!-- Arms -->
+            <path d="M52,112 L25,92 M25,92 L16,84 M25,92 L15,95 M25,92 L22,80" stroke="#6b3e26" stroke-width="5" stroke-linecap="round"/>
+            <path d="M108,112 L135,92 M135,92 L144,84 M135,92 L145,95 M135,92 L138,80" stroke="#6b3e26" stroke-width="5" stroke-linecap="round"/>
+            <!-- Mittens -->
+            <circle cx="20" cy="88" r="9" fill="#e11d48"/>
+            <circle cx="140" cy="88" r="9" fill="#e11d48"/>
+            <!-- Bottom Snowball -->
+            <circle cx="80" cy="162" r="36" fill="#f8fcff" stroke="#7dd3fc" stroke-width="2"/>
+            <!-- Middle Snowball -->
+            <circle cx="80" cy="116" r="27" fill="#f8fcff" stroke="#7dd3fc" stroke-width="2"/>
+            <!-- Buttons -->
+            <circle cx="80" cy="114" r="3.5" fill="#1e293b"/>
+            <circle cx="80" cy="126" r="3.5" fill="#1e293b"/>
+            <circle cx="80" cy="148" r="3.5" fill="#1e293b"/>
+            <!-- Scarf -->
+            <rect x="57" y="92" width="46" height="11" rx="5" fill="#e11d48"/>
+            <rect x="86" y="98" width="11" height="24" rx="3" fill="#be123c"/>
+            <!-- Head -->
+            <circle cx="80" cy="70" r="23" fill="#ffffff" stroke="#7dd3fc" stroke-width="2"/>
+            <!-- Eyes & Blush -->
+            <circle cx="72" cy="66" r="3" fill="#0f172a"/>
+            <circle cx="88" cy="66" r="3" fill="#0f172a"/>
+            <ellipse cx="66" cy="73" rx="4" ry="2.5" fill="#fda4af" opacity="0.7"/>
+            <ellipse cx="94" cy="73" rx="4" ry="2.5" fill="#fda4af" opacity="0.7"/>
+            <!-- Smile -->
+            <path d="M73,77 Q80,84 87,77" fill="none" stroke="#0f172a" stroke-width="2" stroke-linecap="round"/>
+            <!-- Carrot Nose -->
+            <polygon points="79,70 79,75 64,73" fill="#f97316"/>
+            <!-- Hat -->
+            <path d="M56,55 Q80,32 104,55 Z" fill="#0284c7"/>
+            <rect x="54" y="51" width="52" height="8" rx="4" fill="#0369a1"/>
+            <circle cx="80" cy="34" r="8" fill="#bae6fd"/>
+            <circle cx="96" cy="49" r="3" fill="#dc2626"/>
+            <circle cx="100" cy="51" r="3" fill="#dc2626"/>
+        </svg>
+    </div>
+
+    <!-- Victory Celebration Message (Hidden until finished) -->
+    <div id="victory-banner" class="hidden fixed top-20 left-1/2 z-50 celebration-banner pointer-events-none">
+        <div class="bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-sky-950 border-4 border-white px-6 py-3 rounded-3xl shadow-2xl text-center">
+            <div class="text-2xl sm:text-3xl font-extrabold">🌟 Yay! Great Job! 🌟</div>
+            <div class="text-sm sm:text-base font-bold text-sky-900">Your Snowman is Complete!</div>
+        </div>
+    </div>
+
+    <!-- Main Interactive Game Stage -->
+    <main id="game-stage"></main>
+
+    <script>
+        /**
+         * Winter Wonderland: Build-a-Snowman!
+         * Designed for Nursery Online Classes on Zoom
+         * Features custom inline SVGs matching the user's snowman worksheet,
+         * kid-friendly magnetic snapping, falling snow, and Tone.js sound effects.
+         */
+
+        // --- SOUND EFFECTS ENGINE (Tone.js) ---
+        let soundEnabled = true;
+        let synth = null;
+
+        function initAudio() {
+            if (!synth && typeof Tone !== 'undefined') {
+                synth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: 'triangle' },
+                    envelope: { attack: 0.02, decay: 0.15, sustain: 0.1, release: 0.4 }
+                }).toDestination();
+                synth.volume.value = -6;
+            }
+        }
+
+        function playPickupSound() {
+            if (!soundEnabled) return;
+            try {
+                if (Tone.context.state !== 'running') Tone.start();
+                initAudio();
+                synth.triggerAttackRelease('C5', '16n');
+            } catch (e) {}
+        }
+
+        function playSnapSound() {
+            if (!soundEnabled) return;
+            try {
+                if (Tone.context.state !== 'running') Tone.start();
+                initAudio();
+                const now = Tone.now();
+                synth.triggerAttackRelease('E5', '16n', now);
+                synth.triggerAttackRelease('G5', '12n', now + 0.07);
+            } catch (e) {}
+        }
+
+        function playVictorySound() {
+            if (!soundEnabled) return;
+            try {
+                if (Tone.context.state !== 'running') Tone.start();
+                initAudio();
+                const now = Tone.now();
+                const notes = ['C5', 'E5', 'G5', 'C6', 'G5', 'C6'];
+                notes.forEach((note, idx) => {
+                    synth.triggerAttackRelease(note, '8n', now + idx * 0.11);
+                });
+            } catch (e) {}
+        }
+
+        // --- CUSTOM SVG ARTWORK FOR EACH SNOWMAN PIECE ---
+        const SVG_ASSETS = {
+            bottomBall: `
+                <svg viewBox="0 0 200 200" class="w-full h-full">
+                    <defs>
+                        <radialGradient id="snowGrad1" cx="40%" cy="35%" r="65%">
+                            <stop offset="0%" stop-color="#ffffff"/>
+                            <stop offset="68%" stop-color="#f2f9ff"/>
+                            <stop offset="100%" stop-color="#bae0ff"/>
+                        </radialGradient>
+                    </defs>
+                    <circle cx="100" cy="100" r="95" fill="url(#snowGrad1)" stroke="#5b8fb9" stroke-width="3"/>
+                </svg>`,
+
+            middleBall: `
+                <svg viewBox="0 0 160 160" class="w-full h-full">
+                    <defs>
+                        <radialGradient id="snowGrad2" cx="40%" cy="35%" r="65%">
+                            <stop offset="0%" stop-color="#ffffff"/>
+                            <stop offset="68%" stop-color="#f2f9ff"/>
+                            <stop offset="100%" stop-color="#bae0ff"/>
+                        </radialGradient>
+                    </defs>
+                    <circle cx="80" cy="80" r="75" fill="url(#snowGrad2)" stroke="#5b8fb9" stroke-width="3"/>
+                </svg>`,
+
+            head: `
+                <svg viewBox="0 0 150 150" class="w-full h-full">
+                    <defs>
+                        <radialGradient id="headGrad" cx="42%" cy="35%" r="65%">
+                            <stop offset="0%" stop-color="#ffffff"/>
+                            <stop offset="70%" stop-color="#f5faff"/>
+                            <stop offset="100%" stop-color="#bfe2ff"/>
+                        </radialGradient>
+                    </defs>
+                    <!-- Head Circle -->
+                    <circle cx="75" cy="75" r="70" fill="url(#headGrad)" stroke="#5b8fb9" stroke-width="3"/>
+                    <!-- Eyebrows -->
+                    <path d="M44,44 Q52,38 60,43" fill="none" stroke="#6b3e26" stroke-width="3.5" stroke-linecap="round"/>
+                    <path d="M90,43 Q98,38 106,44" fill="none" stroke="#6b3e26" stroke-width="3.5" stroke-linecap="round"/>
+                    <!-- Left Eye -->
+                    <ellipse cx="52" cy="64" rx="10" ry="12" fill="#0f172a"/>
+                    <circle cx="49" cy="60" r="4" fill="#ffffff"/>
+                    <circle cx="55" cy="68" r="2" fill="#ffffff"/>
+                    <!-- Right Eye -->
+                    <ellipse cx="98" cy="64" rx="10" ry="12" fill="#0f172a"/>
+                    <circle cx="95" cy="60" r="4" fill="#ffffff"/>
+                    <circle cx="101" cy="68" r="2" fill="#ffffff"/>
+                    <!-- Rosy Cheeks -->
+                    <ellipse cx="36" cy="82" rx="13" ry="8" fill="#fda4af" opacity="0.75"/>
+                    <ellipse cx="114" cy="82" rx="13" ry="8" fill="#fda4af" opacity="0.75"/>
+                    <!-- Cute Nose Spot -->
+                    <ellipse cx="75" cy="76" rx="6" ry="3.5" fill="#93c5fd"/>
+                    <!-- Happy Smiling Mouth -->
+                    <path d="M55,89 Q75,112 95,89 Q75,97 55,89 Z" fill="#7f1d1d" stroke="#0f172a" stroke-width="2.5" stroke-linejoin="round"/>
+                    <path d="M64,97 Q75,105 86,97 Q75,93 64,97 Z" fill="#fb7185"/>
+                </svg>`,
+
+            hat: `
+                <svg viewBox="0 0 180 155" class="w-full h-full">
+                    <!-- Fluffy Pom-Pom -->
+                    <circle cx="90" cy="26" r="22" fill="#bae6fd" stroke="#0284c7" stroke-width="2.5"/>
+                    <circle cx="80" cy="22" r="10" fill="#e0f2fe"/>
+                    <circle cx="98" cy="20" r="9" fill="#ffffff"/>
+                    <circle cx="90" cy="30" r="11" fill="#e0f2fe"/>
+                    <!-- Main Knit Hat Dome -->
+                    <path d="M24,115 C24,55 156,55 156,115 Z" fill="#0891b2" stroke="#164e63" stroke-width="3"/>
+                    <!-- Knit Ribs -->
+                    <path d="M58,52 Q52,82 50,105 M90,46 L90,105 M122,52 Q128,82 130,105" stroke="#0e7490" stroke-width="2.5" fill="none"/>
+                    <!-- White Snowflakes on Hat -->
+                    <g stroke="#ffffff" stroke-width="2.5" stroke-linecap="round">
+                        <path d="M65,72 L65,86 M58,79 L72,79 M60,74 L70,84 M70,74 L60,84"/>
+                        <path d="M90,68 L90,84 M82,76 L98,76 M84,70 L96,82 M96,70 L84,82"/>
+                        <path d="M115,72 L115,86 M108,79 L122,79 M110,74 L120,84 M120,74 L110,84"/>
+                    </g>
+                    <!-- Folded Hat Brim -->
+                    <path d="M16,112 Q90,94 164,112 L160,136 Q90,118 20,136 Z" fill="#0284c7" stroke="#164e63" stroke-width="3" stroke-linejoin="round"/>
+                    <!-- Yellow Trim & Diamonds -->
+                    <path d="M20,106 Q90,88 160,106" fill="none" stroke="#facc15" stroke-width="4"/>
+                    <polygon points="45,114 50,119 45,124 40,119" fill="#facc15"/>
+                    <polygon points="70,110 75,115 70,120 65,115" fill="#facc15"/>
+                    <polygon points="95,110 100,115 95,120 90,115" fill="#facc15"/>
+                    <!-- Holly Leaves & Red Berries -->
+                    <g transform="translate(115, 92)">
+                        <path d="M15,15 Q5,0 22,-5 Q25,8 15,15 Z" fill="#16a34a" stroke="#14532d" stroke-width="2"/>
+                        <path d="M15,15 Q32,2 38,18 Q24,22 15,15 Z" fill="#15803d" stroke="#14532d" stroke-width="2"/>
+                        <path d="M15,15 Q26,32 10,36 Q8,22 15,15 Z" fill="#16a34a" stroke="#14532d" stroke-width="2"/>
+                        <circle cx="14" cy="14" r="5.5" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.5"/>
+                        <circle cx="22" cy="18" r="5.5" fill="#ef4444" stroke="#7f1d1d" stroke-width="1.5"/>
+                        <circle cx="14" cy="22" r="5.5" fill="#b91c1c" stroke="#7f1d1d" stroke-width="1.5"/>
+                    </g>
+                </svg>`,
+
+            scarf: `
+                <svg viewBox="0 0 190 130" class="w-full h-full">
+                    <!-- Hanging Scarf Tail -->
+                    <path d="M112,42 L144,42 L154,114 L118,116 Z" fill="#dc2626" stroke="#7f1d1d" stroke-width="3" stroke-linejoin="round"/>
+                    <!-- Fringe on Hanging Tail -->
+                    <path d="M122,116 L121,126 M130,116 L130,126 M138,115 L139,125 M146,115 L148,125" stroke="#b91c1c" stroke-width="3.5" stroke-linecap="round"/>
+                    <!-- Neck Wrap Band -->
+                    <path d="M22,22 Q95,46 168,22 L162,56 Q95,78 28,56 Z" fill="#ef4444" stroke="#7f1d1d" stroke-width="3" stroke-linejoin="round"/>
+                    <!-- Knot Loop -->
+                    <rect x="108" y="30" width="36" height="32" rx="10" fill="#dc2626" stroke="#7f1d1d" stroke-width="3"/>
+                    <!-- Snowflakes on Scarf -->
+                    <g stroke="#ffffff" stroke-width="2.5" stroke-linecap="round">
+                        <path d="M55,34 L55,50 M47,42 L63,42 M50,37 L60,47 M60,37 L50,47"/>
+                        <path d="M90,40 L90,56 M82,48 L98,48 M85,43 L95,53 M95,43 L85,53"/>
+                        <path d="M135,76 L135,94 M126,85 L144,85 M129,79 L141,91 M141,79 L129,91"/>
+                    </g>
+                </svg>`,
+
+            carrot: `
+                <svg viewBox="0 0 110 46" class="w-full h-full">
+                    <path d="M92,8 C104,8 106,38 92,38 L10,25 C4,24 4,22 10,21 Z" fill="#f97316" stroke="#9a3412" stroke-width="3" stroke-linejoin="round"/>
+                    <!-- Carrot Ridges -->
+                    <path d="M78,12 Q75,23 78,34 M60,14 Q57,23 60,32 M42,17 Q40,23 42,29 M25,19 Q24,23 25,27" fill="none" stroke="#c2410c" stroke-width="2.5" stroke-linecap="round"/>
+                </svg>`,
+
+            button: `
+                <svg viewBox="0 0 50 50" class="w-full h-full">
+                    <circle cx="25" cy="25" r="21" fill="#1e293b" stroke="#0f172a" stroke-width="2.5"/>
+                    <circle cx="25" cy="25" r="15" fill="none" stroke="#64748b" stroke-width="2"/>
+                    <circle cx="20" cy="20" r="2.5" fill="#cbd5e1"/>
+                    <circle cx="30" cy="20" r="2.5" fill="#cbd5e1"/>
+                    <circle cx="20" cy="30" r="2.5" fill="#cbd5e1"/>
+                    <circle cx="30" cy="30" r="2.5" fill="#cbd5e1"/>
+                </svg>`,
+
+            armLeft: `
+                <svg viewBox="0 0 120 75" class="w-full h-full">
+                    <path d="M110,58 L42,32 L14,14 M42,32 L10,36 M32,26 L26,8" fill="none" stroke="#78350f" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M106,56 L42,31" fill="none" stroke="#92400e" stroke-width="4" stroke-linecap="round"/>
+                </svg>`,
+
+            armRight: `
+                <svg viewBox="0 0 120 75" class="w-full h-full">
+                    <path d="M10,58 L78,32 L106,14 M78,32 L110,36 M88,26 L94,8" fill="none" stroke="#78350f" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M14,56 L78,31" fill="none" stroke="#92400e" stroke-width="4" stroke-linecap="round"/>
+                </svg>`,
+
+            mittenLeft: `
+                <svg viewBox="0 0 75 90" class="w-full h-full">
+                    <!-- Mitten Body -->
+                    <rect x="16" y="10" width="44" height="58" rx="22" fill="#e11d48" stroke="#881337" stroke-width="3"/>
+                    <!-- Thumb -->
+                    <ellipse cx="58" cy="44" rx="11" ry="8" transform="rotate(-25 58 44)" fill="#e11d48" stroke="#881337" stroke-width="3"/>
+                    <!-- Ribbed Cuff -->
+                    <rect x="18" y="62" width="40" height="18" rx="6" fill="#be123c" stroke="#881337" stroke-width="3"/>
+                    <path d="M28,62 L28,80 M38,62 L38,80 M48,62 L48,80" stroke="#881337" stroke-width="2"/>
+                    <!-- White Snowflake -->
+                    <g stroke="#ffffff" stroke-width="2.5" stroke-linecap="round">
+                        <path d="M38,26 L38,46 M28,36 L48,36 M31,29 L45,43 M45,29 L31,43"/>
+                    </g>
+                </svg>`,
+
+            mittenRight: `
+                <svg viewBox="0 0 75 90" class="w-full h-full">
+                    <!-- Mitten Body -->
+                    <rect x="15" y="10" width="44" height="58" rx="22" fill="#e11d48" stroke="#881337" stroke-width="3"/>
+                    <!-- Thumb -->
+                    <ellipse cx="17" cy="44" rx="11" ry="8" transform="rotate(25 17 44)" fill="#e11d48" stroke="#881337" stroke-width="3"/>
+                    <!-- Ribbed Cuff -->
+                    <rect x="17" y="62" width="40" height="18" rx="6" fill="#be123c" stroke="#881337" stroke-width="3"/>
+                    <path d="M27,62 L27,80 M37,62 L37,80 M47,62 L47,80" stroke="#881337" stroke-width="2"/>
+                    <!-- White Snowflake -->
+                    <g stroke="#ffffff" stroke-width="2.5" stroke-linecap="round">
+                        <path d="M37,26 L37,46 M27,36 L47,36 M30,29 L44,43 M44,29 L30,43"/>
+                    </g>
+                </svg>`
+        };
+
+        // --- PIECE DEFINITIONS & RELATIVE TARGET OFFSETS ---
+        // Z-index order ensures bottom layers stay behind top accessories!
+        const PIECES_CONFIG = [
+            { id: 'bottomBall', name: 'Bottom Snowball', svg: SVG_ASSETS.bottomBall, w: 230, h: 230, targetDx: 0, targetDy: 155, zIndex: 11, shape: 'circle', scatterSide: 'left', scatterY: 0.72 },
+            { id: 'armLeft',    name: 'Left Arm',        svg: SVG_ASSETS.armLeft,    w: 128, h: 80,  targetDx: -120, targetDy: -12, zIndex: 10, shape: 'rect', scatterSide: 'right', scatterY: 0.78 },
+            { id: 'armRight',   name: 'Right Arm',       svg: SVG_ASSETS.armRight,   w: 128, h: 80,  targetDx: 120,  targetDy: -12, zIndex: 10, shape: 'rect', scatterSide: 'right', scatterY: 0.62 },
+            { id: 'middleBall', name: 'Middle Snowball', svg: SVG_ASSETS.middleBall, w: 178, h: 178, targetDx: 0, targetDy: 16,  zIndex: 12, shape: 'circle', scatterSide: 'right', scatterY: 0.80 },
+            { id: 'head',       name: 'Snowman Head',    svg: SVG_ASSETS.head,       w: 158, h: 158, targetDx: 0, targetDy: -124,zIndex: 14, shape: 'circle', scatterSide: 'left', scatterY: 0.24 },
+            { id: 'scarf',      name: 'Warm Scarf',      svg: SVG_ASSETS.scarf,      w: 182, h: 124, targetDx: 12, targetDy: -36, zIndex: 16, shape: 'rect', scatterSide: 'left', scatterY: 0.46 },
+            { id: 'button1',    name: 'Top Button',      svg: SVG_ASSETS.button,     w: 40,  h: 40,  targetDx: 0, targetDy: 22,  zIndex: 15, shape: 'circle', scatterSide: 'right', scatterY: 0.34 },
+            { id: 'button2',    name: 'Middle Button',   svg: SVG_ASSETS.button,     w: 40,  h: 40,  targetDx: 0, targetDy: 66,  zIndex: 15, shape: 'circle', scatterSide: 'right', scatterY: 0.43 },
+            { id: 'button3',    name: 'Bottom Button',   svg: SVG_ASSETS.button,     w: 40,  h: 40,  targetDx: 0, targetDy: 132, zIndex: 15, shape: 'circle', scatterSide: 'right', scatterY: 0.52 },
+            { id: 'carrot',     name: 'Carrot Nose',     svg: SVG_ASSETS.carrot,     w: 56,  h: 24,  targetDx: -18, targetDy: -118, zIndex: 18, shape: 'rect', scatterSide: 'left', scatterY: 0.60 },
+            { id: 'hat',        name: 'Winter Hat',      svg: SVG_ASSETS.hat,        w: 184, h: 158, targetDx: 0, targetDy: -206,zIndex: 19, shape: 'rect', scatterSide: 'center-left', scatterY: 0.22 },
+            { id: 'mittenLeft', name: 'Left Mitten',     svg: SVG_ASSETS.mittenLeft, w: 74,  h: 88,  targetDx: -174, targetDy: -40, zIndex: 17, shape: 'rect', scatterSide: 'center-right', scatterY: 0.56 },
+            { id: 'mittenRight',name: 'Right Mitten',    svg: SVG_ASSETS.mittenRight,w: 74,  h: 88,  targetDx: 174,  targetDy: -40, zIndex: 17, shape: 'rect', scatterSide: 'center-right', scatterY: 0.72 }
+        ];
+
+        // Game State
+        let snappedCount = 0;
+        let showGuides = true;
+        let scaleFactor = 1;
+        const stage = document.getElementById('game-stage');
+        const pieceElements = {};
+        const targetElements = {};
+        const pieceStates = {};
+
+        // Calculate responsive scale so the snowman is BIG and clear on any screen
+        function computeScale() {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const minDim = Math.min(w * 0.92, h * 0.96);
+            scaleFactor = Math.max(0.65, Math.min(1.22, minDim / 600));
+        }
+
+        // Get Center Anchor of the Snowman Build Zone
+        function getAnchor() {
+            return {
+                x: window.innerWidth * 0.5,
+                y: window.innerHeight * 0.57
+            };
+        }
+
+        // Build all DOM target outlines and draggable pieces
+        function setupGame() {
+            stage.innerHTML = '';
+            snappedCount = 0;
+            updateProgress();
+            document.getElementById('victory-banner').classList.add('hidden');
+            computeScale();
+            const anchor = getAnchor();
+
+            PIECES_CONFIG.forEach((cfg, index) => {
+                const scaledW = cfg.w * scaleFactor;
+                const scaledH = cfg.h * scaleFactor;
+                const targetCenterX = anchor.x + cfg.targetDx * scaleFactor;
+                const targetCenterY = anchor.y + cfg.targetDy * scaleFactor;
+
+                // 1. Create Dotted Outline Target Zone
+                const targetDiv = document.createElement('div');
+                targetDiv.className = `target-zone ${cfg.shape === 'rect' ? 'rect-zone' : ''}`;
+                targetDiv.style.width = `${scaledW}px`;
+                targetDiv.style.height = `${scaledH}px`;
+                targetDiv.style.left = `${targetCenterX - scaledW / 2}px`;
+                targetDiv.style.top = `${targetCenterY - scaledH / 2}px`;
+                targetDiv.style.opacity = showGuides ? '1' : '0';
+                stage.appendChild(targetDiv);
+                targetElements[cfg.id] = targetDiv;
+
+                // 2. Create Draggable Snowman Piece
+                const pieceDiv = document.createElement('div');
+                pieceDiv.className = 'snowman-piece';
+                pieceDiv.innerHTML = cfg.svg;
+                pieceDiv.style.width = `${scaledW}px`;
+                pieceDiv.style.height = `${scaledH}px`;
+                pieceDiv.style.zIndex = cfg.zIndex;
+
+                // Calculate scattered starting position on left or right side of the screen
+                const startPos = getScatteredPosition(cfg, scaledW, scaledH, index);
+                pieceDiv.style.left = `${startPos.x}px`;
+                pieceDiv.style.top = `${startPos.y}px`;
+
+                stage.appendChild(pieceDiv);
+                pieceElements[cfg.id] = pieceDiv;
+
+                pieceStates[cfg.id] = {
+                    snapped: false,
+                    targetX: targetCenterX - scaledW / 2,
+                    targetY: targetCenterY - scaledH / 2,
+                    w: scaledW,
+                    h: scaledH
+                };
+
+                attachDragEvents(pieceDiv, cfg);
+            });
+        }
+
+        // Compute neat, non-overlapping scattered coordinates around the edges
+        function getScatteredPosition(cfg, w, h, idx) {
+            const screenW = window.innerWidth;
+            const screenH = window.innerHeight;
+            const margin = 16;
+            let x = margin;
+            let y = Math.max(85, Math.min(screenH - h - 16, screenH * cfg.scatterY - h / 2));
+
+            if (cfg.scatterSide === 'left') {
+                x = margin + (idx % 2) * 18;
+            } else if (cfg.scatterSide === 'center-left') {
+                x = Math.max(margin, screenW * 0.21 - w / 2);
+            } else if (cfg.scatterSide === 'right') {
+                x = screenW - w - margin - (idx % 2) * 18;
+            } else if (cfg.scatterSide === 'center-right') {
+                x = Math.min(screenW - w - margin, screenW * 0.77 - w / 2);
+            }
+
+            return { x, y };
+        }
+
+        // Pointer Events (Works smoothly for Mouse, Zoom Remote Control, & Touchscreens!)
+        function attachDragEvents(el, cfg) {
+            let isDragging = false;
+            let offsetX = 0;
+            let offsetY = 0;
+
+            el.addEventListener('pointerdown', (e) => {
+                if (pieceStates[cfg.id].snapped) return;
+                e.preventDefault();
+                isDragging = true;
+                el.setPointerCapture(e.pointerId);
+                el.classList.add('dragging');
+                el.style.zIndex = 60; // Bring active piece above everything while dragging
+
+                const rect = el.getBoundingClientRect();
+                offsetX = e.clientX - rect.left;
+                offsetY = e.clientY - rect.top;
+                playPickupSound();
+            });
+
+            el.addEventListener('pointermove', (e) => {
+                if (!isDragging) return;
+                e.preventDefault();
+
+                const state = pieceStates[cfg.id];
+                let newX = e.clientX - offsetX;
+                let newY = e.clientY - offsetY;
+
+                // Keep within visible viewport bounds
+                newX = Math.max(4, Math.min(window.innerWidth - state.w - 4, newX));
+                newY = Math.max(68, Math.min(window.innerHeight - state.h - 4, newY));
+
+                el.style.left = `${newX}px`;
+                el.style.top = `${newY}px`;
+
+                // Highlight target outline when child gets close
+                const dist = Math.hypot(newX - state.targetX, newY - state.targetY);
+                const snapThreshold = Math.max(55, 78 * scaleFactor);
+                if (dist < snapThreshold) {
+                    targetElements[cfg.id].classList.add('highlight');
+                } else {
+                    targetElements[cfg.id].classList.remove('highlight');
+                }
+            });
+
+            const endDrag = (e) => {
+                if (!isDragging) return;
+                isDragging = false;
+                el.classList.remove('dragging');
+                targetElements[cfg.id].classList.remove('highlight');
+
+                const state = pieceStates[cfg.id];
+                const curX = parseFloat(el.style.left);
+                const curY = parseFloat(el.style.top);
+                const dist = Math.hypot(curX - state.targetX, curY - state.targetY);
+
+                // Generous magnetic snap radius for nursery children!
+                const snapThreshold = Math.max(58, 82 * scaleFactor);
+
+                if (dist < snapThreshold) {
+                    // Snap into place!
+                    state.snapped = true;
+                    el.style.left = `${state.targetX}px`;
+                    el.style.top = `${state.targetY}px`;
+                    el.style.zIndex = cfg.zIndex;
+                    el.classList.add('snapped', 'pop-anim');
+                    targetElements[cfg.id].classList.add('filled');
+
+                    snappedCount++;
+                    updateProgress();
+                    playSnapSound();
+
+                    if (snappedCount === PIECES_CONFIG.length) {
+                        celebrateCompletion();
+                    }
+                } else {
+                    // Return to normal layer order if dropped elsewhere
+                    el.style.zIndex = cfg.zIndex;
+                }
+            };
+
+            el.addEventListener('pointerup', endDrag);
+            el.addEventListener('pointercancel', endDrag);
+        }
+
+        function updateProgress() {
+            document.getElementById('progress-text').textContent = `${snappedCount} / ${PIECES_CONFIG.length}`;
+        }
+
+        function celebrateCompletion() {
+            document.getElementById('victory-banner').classList.remove('hidden');
+            playVictorySound();
+            launchConfetti();
+        }
+
+        // --- TEACHER TOOLBAR CONTROLS ---
+        document.getElementById('reset-btn').addEventListener('click', () => {
+            setupGame();
+        });
+
+        document.getElementById('cheer-btn').addEventListener('click', () => {
+            playVictorySound();
+            launchConfetti();
+        });
+
+        document.getElementById('toggle-sound-btn').addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+        });
+
+        document.getElementById('toggle-guides-btn').addEventListener('click', () => {
+            showGuides = !showGuides;
+            const btn = document.getElementById('toggle-guides-btn');
+            btn.innerHTML = showGuides
+                ? `<span>👁️</span><span class="hidden md:inline">Outlines: ON</span>`
+                : `<span>🙈</span><span class="hidden md:inline">Outlines: OFF</span>`;
+
+            Object.keys(targetElements).forEach((id) => {
+                if (!pieceStates[id].snapped) {
+                    targetElements[id].style.opacity = showGuides ? '1' : '0';
+                }
+            });
+        });
+
+        // Recalculate positions gracefully if teacher resizes browser window during Zoom
+        window.addEventListener('resize', () => {
+            const oldScale = scaleFactor;
+            computeScale();
+            const anchor = getAnchor();
+
+            PIECES_CONFIG.forEach((cfg) => {
+                const state = pieceStates[cfg.id];
+                const el = pieceElements[cfg.id];
+                const targetDiv = targetElements[cfg.id];
+                if (!state || !el) return;
+
+                const scaledW = cfg.w * scaleFactor;
+                const scaledH = cfg.h * scaleFactor;
+                const targetCenterX = anchor.x + cfg.targetDx * scaleFactor;
+                const targetCenterY = anchor.y + cfg.targetDy * scaleFactor;
+
+                state.w = scaledW;
+                state.h = scaledH;
+                state.targetX = targetCenterX - scaledW / 2;
+                state.targetY = targetCenterY - scaledH / 2;
+
+                el.style.width = `${scaledW}px`;
+                el.style.height = `${scaledH}px`;
+                targetDiv.style.width = `${scaledW}px`;
+                targetDiv.style.height = `${scaledH}px`;
+                targetDiv.style.left = `${state.targetX}px`;
+                targetDiv.style.top = `${state.targetY}px`;
+
+                if (state.snapped) {
+                    el.style.left = `${state.targetX}px`;
+                    el.style.top = `${state.targetY}px`;
+                } else {
+                    const curX = parseFloat(el.style.left);
+                    const curY = parseFloat(el.style.top);
+                    el.style.left = `${Math.min(window.innerWidth - scaledW - 6, curX)}px`;
+                    el.style.top = `${Math.min(window.innerHeight - scaledH - 6, curY)}px`;
+                }
+            });
+        });
+
+        // --- AMBIENT FALLING SNOWFLAKES ANIMATION ---
+        const snowCanvas = document.getElementById('snow-canvas');
+        const snowCtx = snowCanvas.getContext('2d');
+        let snowflakes = [];
+
+        function initSnow() {
+            snowCanvas.width = window.innerWidth;
+            snowCanvas.height = window.innerHeight;
+            snowflakes = Array.from({ length: 75 }, () => ({
+                x: Math.random() * snowCanvas.width,
+                y: Math.random() * snowCanvas.height,
+                r: Math.random() * 3.5 + 1.5,
+                speedY: Math.random() * 1.1 + 0.4,
+                speedX: Math.random() * 0.6 - 0.3,
+                opacity: Math.random() * 0.6 + 0.3
+            }));
+        }
+
+        function animateSnow() {
+            snowCtx.clearRect(0, 0, snowCanvas.width, snowCanvas.height);
+            snowflakes.forEach((flake) => {
+                flake.y += flake.speedY;
+                flake.x += flake.speedX;
+                if (flake.y > snowCanvas.height) {
+                    flake.y = -5;
+                    flake.x = Math.random() * snowCanvas.width;
+                }
+                if (flake.x > snowCanvas.width) flake.x = 0;
+                if (flake.x < 0) flake.x = snowCanvas.width;
+
+                snowCtx.beginPath();
+                snowCtx.arc(flake.x, flake.y, flake.r, 0, Math.PI * 2);
+                snowCtx.fillStyle = `rgba(255, 255, 255, ${flake.opacity})`;
+                snowCtx.fill();
+            });
+            requestAnimationFrame(animateSnow);
+        }
+
+        // --- CELEBRATION CONFETTI ANIMATION ---
+        const confettiCanvas = document.getElementById('confetti-canvas');
+        const confettiCtx = confettiCanvas.getContext('2d');
+        let confettiPieces = [];
+        let confettiRunning = false;
+
+        function launchConfetti() {
+            confettiCanvas.width = window.innerWidth;
+            confettiCanvas.height = window.innerHeight;
+            const colors = ['#facc15', '#fb7185', '#38bdf8', '#4ade80', '#a78bfa', '#fb923c'];
+            confettiPieces = Array.from({ length: 120 }, () => ({
+                x: Math.random() * confettiCanvas.width,
+                y: -20 - Math.random() * 200,
+                w: Math.random() * 10 + 6,
+                h: Math.random() * 6 + 4,
+                color: colors[Math.floor(Math.random() * colors.length)],
+                speedY: Math.random() * 3.5 + 2,
+                speedX: Math.random() * 3 - 1.5,
+                rotation: Math.random() * 360,
+                rotSpeed: Math.random() * 8 - 4
+            }));
+
+            if (!confettiRunning) {
+                confettiRunning = true;
+                animateConfetti();
+            }
+        }
+
+        function animateConfetti() {
+            confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+            let active = 0;
+
+            confettiPieces.forEach((p) => {
+                p.y += p.speedY;
+                p.x += p.speedX;
+                p.rotation += p.rotSpeed;
+
+                if (p.y < confettiCanvas.height + 20) {
+                    active++;
+                    confettiCtx.save();
+                    confettiCtx.translate(p.x, p.y);
+                    confettiCtx.rotate((p.rotation * Math.PI) / 180);
+                    confettiCtx.fillStyle = p.color;
+                    confettiCtx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+                    confettiCtx.restore();
+                }
+            });
+
+            if (active > 0) {
+                requestAnimationFrame(animateConfetti);
+            } else {
+                confettiRunning = false;
+                confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+            }
+        }
+
+        window.addEventListener('resize', () => {
+            snowCanvas.width = window.innerWidth;
+            snowCanvas.height = window.innerHeight;
+        });
+
+        // Start everything once window loads
+        window.onload = function () {
+            initSnow();
+            animateSnow();
+            setupGame();
+        };
+    </script>
+</body>
+</html>
+.html
